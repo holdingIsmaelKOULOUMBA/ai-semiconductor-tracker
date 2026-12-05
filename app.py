@@ -2,146 +2,169 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import plotly.express as px
-from datetime import date
 
 st.set_page_config(
-    page_title="AI Semiconductor Tracker",
+    page_title="Suivi IA & semi-conducteurs",
     page_icon="📈",
     layout="wide",
 )
 
-COMPANIES = {
+ENTREPRISES = {
     "NVDA": "NVIDIA",
     "TSM": "TSMC",
     "AVGO": "Broadcom",
     "ANET": "Arista Networks",
 }
 
-st.title("📈 AI Semiconductor Tracker")
-st.caption("Open-source dashboard for tracking four companies in the AI infrastructure ecosystem.")
+st.title("📈 Suivi des entreprises de l’IA et des semi-conducteurs")
+st.caption(
+    "Tableau de bord open source consacré à quatre entreprises de l’écosystème "
+    "de l’intelligence artificielle et des infrastructures de centres de données."
+)
 
 st.info(
-    "Educational project only. Market data may be delayed, incomplete, or unavailable. "
-    "This dashboard is not investment advice."
+    "Projet à vocation pédagogique uniquement. Les données de marché peuvent être "
+    "retardées, incomplètes ou indisponibles. Ce tableau de bord ne constitue pas "
+    "un conseil en investissement."
 )
 
 @st.cache_data(ttl=900, show_spinner=False)
-def load_history(tickers, period):
-    data = yf.download(
+def charger_historique(tickers, periode):
+    return yf.download(
         tickers=list(tickers),
-        period=period,
+        period=periode,
         interval="1d",
         auto_adjust=True,
         progress=False,
         group_by="ticker",
         threads=True,
     )
-    return data
 
 @st.cache_data(ttl=900, show_spinner=False)
-def load_company_info(ticker):
+def charger_informations(ticker):
     return yf.Ticker(ticker).info
 
-period_label = st.sidebar.selectbox(
-    "Historical period",
-    ["1 month", "3 months", "6 months", "1 year", "2 years", "5 years"],
+periode_libelle = st.sidebar.selectbox(
+    "Période d’historique",
+    ["1 mois", "3 mois", "6 mois", "1 an", "2 ans", "5 ans"],
     index=3,
 )
-period_map = {
-    "1 month": "1mo",
-    "3 months": "3mo",
-    "6 months": "6mo",
-    "1 year": "1y",
-    "2 years": "2y",
-    "5 years": "5y",
-}
-period = period_map[period_label]
 
-with st.spinner("Loading market data..."):
+correspondance_periodes = {
+    "1 mois": "1mo",
+    "3 mois": "3mo",
+    "6 mois": "6mo",
+    "1 an": "1y",
+    "2 ans": "2y",
+    "5 ans": "5y",
+}
+periode = correspondance_periodes[periode_libelle]
+
+with st.spinner("Chargement des données de marché…"):
     try:
-        history = load_history(tuple(COMPANIES.keys()), period)
-    except Exception as exc:
-        st.error(f"Could not retrieve market data: {exc}")
+        historique = charger_historique(tuple(ENTREPRISES.keys()), periode)
+    except Exception as erreur:
+        st.error(f"Impossible de récupérer les données de marché : {erreur}")
         st.stop()
 
-if history is None or history.empty:
-    st.error("No market data was returned. Please try again later.")
+if historique is None or historique.empty:
+    st.error("Aucune donnée de marché n’a été reçue. Réessayez un peu plus tard.")
     st.stop()
 
-latest_prices = {}
-daily_changes = {}
-for ticker in COMPANIES:
+dernieres_valeurs = {}
+variations_journalieres = {}
+
+for ticker in ENTREPRISES:
     try:
-        close = history[ticker]["Close"].dropna()
-        if len(close) >= 2:
-            latest_prices[ticker] = float(close.iloc[-1])
-            daily_changes[ticker] = (float(close.iloc[-1]) / float(close.iloc[-2]) - 1) * 100
+        clotures = historique[ticker]["Close"].dropna()
+        if len(clotures) >= 2:
+            dernieres_valeurs[ticker] = float(clotures.iloc[-1])
+            variations_journalieres[ticker] = (
+                float(clotures.iloc[-1]) / float(clotures.iloc[-2]) - 1
+            ) * 100
     except (KeyError, TypeError):
         continue
 
-st.subheader("Market snapshot")
-cols = st.columns(4)
-for col, ticker in zip(cols, COMPANIES):
-    with col:
-        if ticker in latest_prices:
-            col.metric(
-                label=f"{COMPANIES[ticker]} ({ticker})",
-                value=f"${latest_prices[ticker]:,.2f}",
-                delta=f"{daily_changes[ticker]:+.2f}%",
+st.subheader("Vue d’ensemble des marchés")
+colonnes = st.columns(4)
+
+for colonne, ticker in zip(colonnes, ENTREPRISES):
+    with colonne:
+        if ticker in dernieres_valeurs:
+            colonne.metric(
+                label=f"{ENTREPRISES[ticker]} ({ticker})",
+                value=f"${dernieres_valeurs[ticker]:,.2f}",
+                delta=f"{variations_journalieres[ticker]:+.2f} %",
             )
         else:
-            col.metric(label=f"{COMPANIES[ticker]} ({ticker})", value="Unavailable")
+            colonne.metric(
+                label=f"{ENTREPRISES[ticker]} ({ticker})",
+                value="Indisponible",
+            )
 
-st.caption(f"Latest available observation in the selected dataset. Displayed in USD.")
+st.caption(
+    "Dernière observation disponible dans les données sélectionnées. "
+    "Les cours sont affichés en dollars américains (USD)."
+)
 
-st.subheader("Performance comparison")
-normalized = pd.DataFrame(index=history.index)
-for ticker in COMPANIES:
+st.subheader("Comparaison des performances")
+performances = pd.DataFrame(index=historique.index)
+
+for ticker in ENTREPRISES:
     try:
-        series = history[ticker]["Close"].dropna()
-        if not series.empty:
-            normalized[ticker] = (series / series.iloc[0]) * 100
+        serie = historique[ticker]["Close"].dropna()
+        if not serie.empty:
+            performances[ticker] = (serie / serie.iloc[0]) * 100
     except (KeyError, TypeError):
         pass
 
-if not normalized.empty:
-    chart_data = normalized.reset_index().melt(
-        id_vars=normalized.index.name or "Date",
-        var_name="Ticker",
-        value_name="Indexed value",
+if not performances.empty:
+    donnees_graphique = performances.reset_index().melt(
+        id_vars=performances.index.name or "Date",
+        var_name="Symbole",
+        value_name="Valeur indicielle",
     )
-    date_column = normalized.index.name or "Date"
-    fig = px.line(
-        chart_data,
-        x=date_column,
-        y="Indexed value",
-        color="Ticker",
-        title="Indexed performance (first observation = 100)",
-        labels={"Indexed value": "Index (100 = starting point)"},
+    colonne_date = performances.index.name or "Date"
+    figure = px.line(
+        donnees_graphique,
+        x=colonne_date,
+        y="Valeur indicielle",
+        color="Symbole",
+        title="Performance indicielle (base 100 au début de la période)",
+        labels={
+            "Valeur indicielle": "Indice (100 = valeur de départ)",
+            "Symbole": "Entreprise",
+            colonne_date: "Date",
+        },
     )
-    fig.update_layout(legend_title_text="Company", hovermode="x unified")
-    st.plotly_chart(fig, use_container_width=True)
+    figure.update_layout(legend_title_text="Entreprise", hovermode="x unified")
+    st.plotly_chart(figure, use_container_width=True)
 else:
-    st.warning("Not enough historical data to draw the comparison chart.")
+    st.warning("Les données historiques sont insuffisantes pour afficher le graphique.")
 
-st.subheader("Company information")
-for ticker, company in COMPANIES.items():
-    with st.expander(f"{company} — {ticker}"):
+st.subheader("Informations sur les entreprises")
+
+for ticker, entreprise in ENTREPRISES.items():
+    with st.expander(f"{entreprise} — {ticker}"):
         try:
-            info = load_company_info(ticker)
-            left, right = st.columns(2)
-            left.write(f"**Sector:** {info.get('sector', 'Not available')}")
-            left.write(f"**Industry:** {info.get('industry', 'Not available')}")
-            right.write(f"**Market capitalization:** {info.get('marketCap', 'Not available')}")
-            right.write(f"**Website:** {info.get('website', 'Not available')}")
-            summary = info.get("longBusinessSummary")
-            if summary:
-                st.write(summary)
+            informations = charger_informations(ticker)
+            gauche, droite = st.columns(2)
+            gauche.write(f"**Secteur :** {informations.get('sector', 'Non disponible')}")
+            gauche.write(f"**Activité :** {informations.get('industry', 'Non disponible')}")
+            droite.write(
+                f"**Capitalisation boursière :** "
+                f"{informations.get('marketCap', 'Non disponible')}"
+            )
+            droite.write(f"**Site internet :** {informations.get('website', 'Non disponible')}")
+            resume = informations.get("longBusinessSummary")
+            if resume:
+                st.write(resume)
         except Exception:
-            st.warning("Company profile data is currently unavailable.")
+            st.warning("Les informations sur cette entreprise sont momentanément indisponibles.")
 
 st.divider()
 st.caption(
-    "Data provider: Yahoo Finance via yfinance. Data availability and terms may change. "
-    "This project is independent and is not affiliated with the companies displayed."
+    "Source des données : Yahoo Finance via yfinance. La disponibilité et les conditions "
+    "d’utilisation des données peuvent évoluer. Ce projet indépendant n’est affilié "
+    "à aucune des entreprises présentées."
 )
